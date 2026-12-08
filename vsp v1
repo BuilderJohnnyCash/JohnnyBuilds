@@ -1,1 +1,91 @@
-
+local player = game.Players.LocalPlayer
+local mouse = player:GetMouse()
+local target, maxTarget, ramp = 1000, 1500, 0
+local enabled, visible, running, fullMode = true, true, true, false
+local keys, drawings = {}, {}
+local cachedCar, allParts, fastParts = nil, {}, {}
+local actual, peak = 0, 0
+local x,y,sw,drag,lastClick = 40,160,316,false,false
+local bg, panel, purple, pale, white, dim, track = Color3.fromRGB(17,17,23),Color3.fromRGB(25,25,35),Color3.fromRGB(164,112,248),Color3.fromRGB(200,165,255),Color3.fromRGB(242,240,249),Color3.fromRGB(145,143,161),Color3.fromRGB(48,42,63)
+local boxes = {{"bg",0,0,360,256,bg,1},{"accent",16,12,4,36,purple,3},{"telemetry",16,59,328,76,panel,2},{"toggle",294,147,50,24,purple,3},{"toggleKnob",324,151,16,16,white,4},{"track",22,202,sw,7,track,3},{"fill",22,202,1,7,purple,4},{"knob",16,199,13,13,white,5}}
+local texts = {{"title",30,10,"Vehicle Speed",24,white},{"subtitle",31,36,"VEHICLE CONTROL CENTER",11,dim},{"telemetryTitle",28,66,"VEHICLE TELEMETRY",11,dim},{"now",28,82,"0",26,pale},{"peak",188,82,"0",26,white},{"units",28,112,"Current / studs/s",12,dim},{"peakUnits",188,112,"Peak / studs/s",12,dim},{"speedTitle",16,150,"Speed control",16,white},{"targetLabel",16,178,"Target speed",13,dim},{"target",286,177,"1000",16,pale},{"hint",16,222,"SHIFT Boost | F8 Hide | F10 Stop",11,dim},{"credit",16,239,"Made by Johnny Cash & Andruz",11,dim}}
+for _,i in next,boxes do
+    local d=Drawing.new("Square"); d.Position=Vector2.new(x+i[2],y+i[3]); d.Size=Vector2.new(i[4],i[5]); d.Color=i[6]; d.ZIndex=i[7]; d.Filled=true; d.Transparency=1; d.Visible=true; drawings[i[1]]=d
+end
+for _,i in next,texts do
+    local d=Drawing.new("Text"); d.Position=Vector2.new(x+i[2],y+i[3]); d.Text=i[4]; d.Size=i[5]; d.Color=i[6]; d.ZIndex=6; d.Transparency=1; d.Visible=true; drawings[i[1]]=d
+end
+print("Johnny Cash | Shift boost | F6/F7 adjust | F8 hide | F9 mode | F10 stop")
+while running do
+    local active=isrbxactive()
+    for _,k in next,{0x75,0x76,0x77,0x78,0x79} do
+        local down=iskeypressed(k)
+        if down and not keys[k] then
+            if k==0x75 then target=math.max(100,target-25)
+            elseif k==0x76 then target=math.min(maxTarget,target+25)
+            elseif k==0x77 then
+                visible=not visible; drag=false
+                for _,d in next,drawings do d.Visible=visible end
+            elseif k==0x78 then fullMode=not fullMode; print("Full mode:",fullMode)
+            elseif k==0x79 then running=false end
+        end
+        keys[k]=down
+    end
+    if not running then break end
+    local click,mx,my=ismouse1pressed(),mouse.X,mouse.Y
+    if visible and active and click and not lastClick then
+        if mx>=x+294 and mx<=x+344 and my>=y+147 and my<=y+171 then enabled=not enabled
+        elseif mx>=x+15 and mx<=x+345 and my>=y+193 and my<=y+216 then drag=true end
+    end
+    if not click or not active or not visible then drag=false end
+    if drag then target=math.max(100,math.min(maxTarget,math.floor((100+math.max(0,math.min(1,(mx-x-22)/sw))*(maxTarget-100))/25+0.5)*25)) end
+    lastClick=click
+    local car=workspace:FindFirstChild(player.Name.."'s Car")
+    local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    local seat=car and car:FindFirstChild("DriveSeat")
+    actual=0
+    if root and seat and (seat.Position-root.Position).Magnitude<5 then
+        if car~=cachedCar then
+            cachedCar,allParts,fastParts,peak=car,{},{seat},0
+            local selected,biggest={[seat]=true},{}
+            local wheels=car:FindFirstChild("Wheels")
+            for _,part in next,car:GetDescendants() do
+                if part:IsA("BasePart") then
+                    allParts[#allParts+1]=part; local size=part.Size
+                    if wheels and part.Parent==wheels and not selected[part] then fastParts[#fastParts+1]=part; selected[part]=true
+                    elseif size and not selected[part] then
+                        local volume,index=size.X*size.Y*size.Z,#biggest+1
+                        while index>1 and volume>biggest[index-1][2] do index=index-1 end
+                        if index<=16 then table.insert(biggest,index,{part,volume}); if #biggest>16 then table.remove(biggest) end end
+                    end
+                end
+            end
+            for _,entry in next,biggest do fastParts[#fastParts+1]=entry[1] end
+            print("Cached fast/full:",#fastParts,#allParts)
+        end
+        local v=seat.AssemblyLinearVelocity
+        actual=math.sqrt(v.X*v.X+v.Z*v.Z); peak=math.max(peak,actual)
+        local shift=enabled and active and iskeypressed(0xA0)
+        ramp=shift and math.min(1,ramp+0.05) or 0
+        if shift and actual>2 and actual<target then
+            local dx,dz=(v.X/actual*target-v.X)*ramp,(v.Z/actual*target-v.Z)*ramp
+            local snapshots={}
+            for _,part in next,(fullMode and allParts or fastParts) do
+                local old=part.AssemblyLinearVelocity; if old then snapshots[#snapshots+1]={part,old} end
+            end
+            for _,entry in next,snapshots do
+                local old=entry[2]; local vx,vz=old.X+dx,old.Z+dz; local mag=math.sqrt(vx*vx+vz*vz)
+                if mag>maxTarget then vx,vz=vx*maxTarget/mag,vz*maxTarget/mag end
+                entry[1].AssemblyLinearVelocity=Vector3.new(vx,old.Y,vz)
+            end
+        end
+    else cachedCar=nil; ramp=0 end
+    if visible then
+        local w=sw*(target-100)/(maxTarget-100)
+        drawings.fill.Size=Vector2.new(math.max(1,w),7); drawings.knob.Position=Vector2.new(x+22+w-6,y+199)
+        drawings.target.Text=tostring(target); drawings.now.Text=tostring(math.floor(actual+0.5)); drawings.peak.Text=tostring(math.floor(peak+0.5))
+        drawings.toggle.Color=enabled and purple or track; drawings.toggleKnob.Position=Vector2.new(x+(enabled and 324 or 298),y+151)
+    end
+    wait(0.025)
+end
+for _,d in next,drawings do d:Remove() end
