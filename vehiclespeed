@@ -1,54 +1,53 @@
 local players=game:GetService("Players") or game.Players; local player=players and players.LocalPlayer; local attempts=0; while not player and attempts<150 do wait(0.2); attempts=attempts+1; players=game:GetService("Players") or game.Players; player=players and players.LocalPlayer end; if not player then error("Johnny Cash: LocalPlayer unavailable after 30 seconds") end; local mouse=player:GetMouse(); local target,maxTarget,ramp=1000,1500,0
-local enabled, visible, running, fullMode = true, true, true, false; local keys, drawings = {}, {}; local cachedCar, allParts, fastParts = nil, {}, {}; local autoCar,autoSeat,scanWait=nil,nil,0; local autoMiss,prevSpeed,autoFull=0,0,false
+local enabled, visible, running, fullMode = true, true, true, false; local keys, drawings = {}, {}; local cachedCar, allParts, fastParts = nil, {}, {}; local autoCar,autoSeat,scanRequested,autoDetected=nil,nil,false,false; local autoMiss,prevSpeed,autoFull=0,0,false
+local boostKey,capture,captureHeld,offsetX,offsetY,bindBlocked=160,false,{},0,0,false; local keyNames={[160]="LSHIFT",[161]="RSHIFT",[162]="LCTRL",[163]="RCTRL",[164]="LALT",[165]="RALT",[32]="SPACE",[9]="TAB",[13]="ENTER",[8]="BACKSPACE",[37]="LEFT",[38]="UP",[39]="RIGHT",[40]="DOWN",[45]="INSERT",[46]="DELETE",[36]="HOME",[35]="END",[33]="PGUP",[34]="PGDN",[186]="SEMICOLON",[187]="EQUAL",[188]="COMMA",[189]="MINUS",[190]="PERIOD",[191]="SLASH",[192]="GRAVE",[219]="LBRACKET",[220]="BACKSLASH",[221]="RBRACKET",[222]="QUOTE"}; for k=48,57 do keyNames[k]=string.char(k) end; for k=65,90 do keyNames[k]=string.char(k) end; for k=112,123 do if k<117 or k>121 then keyNames[k]="F"..tostring(k-111) end end; for k=96,105 do keyNames[k]="NUM "..tostring(k-96) end
 local actual, peak = 0, 0; local x,y,sw,drag,lastClick = 40,160,316,false,false; local bg, panel, purple, pale, white, dim, track = Color3.fromRGB(17,17,23),Color3.fromRGB(25,25,35),Color3.fromRGB(164,112,248),Color3.fromRGB(200,165,255),Color3.fromRGB(242,240,249),Color3.fromRGB(145,143,161),Color3.fromRGB(48,42,63)
-local boxes = {{"bg",0,0,360,256,bg,1},{"accent",16,12,4,36,purple,3},{"telemetry",16,59,328,76,panel,2},{"toggle",294,147,50,24,purple,3},{"toggleKnob",324,151,16,16,white,4},{"track",22,202,sw,7,track,3},{"fill",22,202,1,7,purple,4},{"knob",16,199,13,13,white,5}}
-local texts = {{"title",30,10,"Vehicle Speed V3.1",24,white},{"subtitle",31,36,"VEHICLE CONTROL CENTER",11,dim},{"telemetryTitle",28,66,"VEHICLE TELEMETRY",11,dim},{"now",28,82,"0",26,pale},{"peak",188,82,"0",26,white},{"units",28,112,"Current / studs/s",12,dim},{"peakUnits",188,112,"Peak / studs/s",12,dim},{"speedTitle",16,150,"Speed control",16,white},{"targetLabel",16,178,"Target speed",13,dim},{"target",286,177,"1000",16,pale},{"hint",16,222,"SHIFT Boost | F8 Hide | F10 Stop",11,dim},{"credit",16,239,"Made by Johnny Cash & Andruz",11,dim}}
+local boxes = {{"bg",0,0,360,256,bg,1},{"accent",16,12,4,36,purple,3},{"telemetry",16,59,328,76,panel,2},{"toggle",294,147,50,24,purple,3},{"toggleKnob",324,151,16,16,white,4},{"track",22,202,sw,7,track,3},{"fill",22,202,1,7,purple,4},{"knob",16,199,13,13,white,5},{"bind",241,14,103,28,track,3},{"scan",251,64,83,18,track,3}}
+local texts = {{"title",30,10,"Vehicle Speed",24,white},{"subtitle",31,36,"VEHICLE CONTROL CENTER",11,dim},{"telemetryTitle",28,66,"VEHICLE TELEMETRY",11,dim},{"scanText",259,66,"SCAN CAR",11,pale},{"now",28,82,"0",26,pale},{"peak",188,82,"0",26,white},{"units",28,112,"Current / studs/s",12,dim},{"peakUnits",188,112,"Peak / studs/s",12,dim},{"speedTitle",16,150,"Speed control",16,white},{"targetLabel",16,178,"Target speed",13,dim},{"target",286,177,"1000",16,pale},{"bindText",248,22,"KEY: LSHIFT",12,pale},{"hint",16,222,"Drag header | F8 Hide | F10 Stop",11,dim},{"credit",16,239,"Made by Johnny Cash & Andruz",11,dim}}
 for _,i in next,boxes do
     local d=Drawing.new("Square"); d.Position=Vector2.new(x+i[2],y+i[3]); d.Size=Vector2.new(i[4],i[5]); d.Color=i[6]; d.ZIndex=i[7]; d.Filled=true; d.Transparency=1; d.Visible=true; drawings[i[1]]=d
 end
 for _,i in next,texts do
     local d=Drawing.new("Text"); d.Position=Vector2.new(x+i[2],y+i[3]); d.Text=i[4]; d.Size=i[5]; d.Color=i[6]; d.ZIndex=6; d.Transparency=1; d.Visible=true; drawings[i[1]]=d
 end
-print("Johnny Cash | Shift boost | F6/F7 adjust | F8 hide | F9 mode | F10 stop")
+print("Johnny Cash | Click SCAN CAR while seated | Click KEY to rebind")
 while running do
-    local active=isrbxactive()
-    for _,k in next,{0x75,0x76,0x77,0x78,0x79} do
+    local active=isrbxactive(); for _,k in next,{0x75,0x76,0x77,0x78,0x79} do
         local down=iskeypressed(k)
-        if down and not keys[k] then
+        if down and not keys[k] and not capture then
             if k==0x75 then target=math.max(100,target-25)
             elseif k==0x76 then target=math.min(maxTarget,target+25)
-            elseif k==0x77 then
-                visible=not visible; drag=false
+            elseif k==0x77 then visible=not visible; drag=false; capture=false
                 for _,d in next,drawings do d.Visible=visible end
             elseif k==0x78 then fullMode=not fullMode; print("Full mode:",fullMode)
             elseif k==0x79 then running=false end
-        end
-        keys[k]=down end
+        end; keys[k]=down end
     if not running then break end; local click,mx,my=ismouse1pressed(),mouse.X,mouse.Y
     if visible and active and click and not lastClick then
-        if mx>=x+294 and mx<=x+344 and my>=y+147 and my<=y+171 then enabled=not enabled
-        elseif mx>=x+15 and mx<=x+345 and my>=y+193 and my<=y+216 then drag=true end
-    end
-    if not click or not active or not visible then drag=false end; if drag then target=math.max(100,math.min(maxTarget,math.floor((100+math.max(0,math.min(1,(mx-x-22)/sw))*(maxTarget-100))/25+0.5)*25)) end
-    lastClick=click; local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-    local car=workspace:FindFirstChild(player.Name.."'s Car");     if not car and root and game.PlaceId==114293790386673 then
+        if mx>=x+241 and mx<=x+344 and my>=y+14 and my<=y+42 then capture=not capture; if capture then captureHeld={}; for k in next,keyNames do captureHeld[k]=iskeypressed(k) end end
+        elseif mx>=x+251 and mx<=x+334 and my>=y+64 and my<=y+82 then scanRequested=true; capture=false
+        elseif mx>=x+294 and mx<=x+344 and my>=y+147 and my<=y+171 then enabled=not enabled
+        elseif mx>=x+15 and mx<=x+345 and my>=y+193 and my<=y+216 then drag="slider"
+        elseif mx>=x and mx<=x+240 and my>=y and my<=y+55 then drag="window"; offsetX,offsetY=mx-x,my-y end end
+    if capture and active then if iskeypressed(0x1B) then capture=false else for k in next,keyNames do local down=iskeypressed(k); if down and not captureHeld[k] then boostKey=k; capture=false; bindBlocked=true; print("Boost key:",keyNames[k]); break end; captureHeld[k]=down end end end
+    if not click or not active or not visible then drag=false end; if drag=="window" then x,y=math.max(0,mx-offsetX),math.max(0,my-offsetY); for _,i in next,boxes do drawings[i[1]].Position=Vector2.new(x+i[2],y+i[3]) end; for _,i in next,texts do drawings[i[1]].Position=Vector2.new(x+i[2],y+i[3]) end elseif drag=="slider" then target=math.max(100,math.min(maxTarget,math.floor((100+math.max(0,math.min(1,(mx-x-22)/sw))*(maxTarget-100))/25+0.5)*25)) end
+    lastClick=click; if bindBlocked and not iskeypressed(boostKey) then bindBlocked=false end; local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    local car,seat=autoCar,autoSeat; actual=0; if scanRequested then scanRequested=false; autoCar,autoSeat,autoDetected=nil,nil,false; car,seat=nil,nil; print("Manual scanning vehicles..."); if root then
+        car=workspace:FindFirstChild(player.Name.."'s Car");     if not car and root and game.PlaceId==114293790386673 then
         local folder=workspace:FindFirstChild("Vehicles"); local tag="_"..tostring(player.UserId).."_"; local best=5
         if folder and cachedCar and cachedCar.Parent==folder then local candidateSeat=cachedCar:FindFirstChild("DriveSeat"); if candidateSeat and (candidateSeat.Position-root.Position).Magnitude<5 then car=cachedCar end end
         if folder and not car then for _,candidate in next,folder:GetChildren() do if string.find(candidate.Name,tag,1,true) then local d=candidate:FindFirstChild("DriveSeat"); if d then local distance=(d.Position-root.Position).Magnitude; if distance<best then car,best=candidate,distance end end end end end
     end
     if game.PlaceId==3351674303 then local folder=workspace:FindFirstChild("Vehicles"); car=folder and folder:FindFirstChild(player.Name) end
-    local seat=car and car:FindFirstChild(game.PlaceId==3351674303 and "VehicleSeat" or "DriveSeat"); actual=0; scanWait=math.max(0,scanWait-1); if root and (not seat or (seat.Position-root.Position).Magnitude>=5) then
-        local marker=autoSeat and autoSeat:FindFirstChild("PlayerName"); local occupiedFlag=autoSeat and autoSeat:FindFirstChild("Player"); if autoSeat and autoSeat.Parent and autoCar and autoCar.Parent and (not marker or marker.Value==player.Name) and (not occupiedFlag or occupiedFlag.Value==true) and (autoSeat.Position-root.Position).Magnitude<3 then car,seat=autoCar,autoSeat
-        elseif active and scanWait==0 then
-            scanWait=120; autoCar,autoSeat=nil,nil; local best=3; local hum=player.Character:FindFirstChildWhichIsA("Humanoid"); print("Auto scanning vehicles...")
-            for _,folder in next,{workspace,workspace:FindFirstChild("Vehicles")} do for _,m in next,folder:GetChildren() do if string.sub(m.Name,1,#player.Name)==player.Name or string.find(m.Name,"_"..tostring(player.UserId).."_",1,true) then local d=m:FindFirstChild("DriveSeat") or m:FindFirstChild("DriverSeat") or m:FindFirstChild("VehicleSeat"); if d and (d.Position-root.Position).Magnitude<best then autoCar,autoSeat,best=m,d,(d.Position-root.Position).Magnitude end end end end
+        seat=car and car:FindFirstChild(game.PlaceId==3351674303 and "VehicleSeat" or "DriveSeat")
+        if not seat or (seat.Position-root.Position).Magnitude>=5 then autoDetected=true; local best=3; local hum=player.Character:FindFirstChildWhichIsA("Humanoid"); for _,folder in next,{workspace,workspace:FindFirstChild("Vehicles")} do for _,m in next,folder:GetChildren() do if string.sub(m.Name,1,#player.Name)==player.Name or string.find(m.Name,"_"..tostring(player.UserId).."_",1,true) then local d=m:FindFirstChild("DriveSeat") or m:FindFirstChild("DriverSeat") or m:FindFirstChild("VehicleSeat"); if d and (d.Position-root.Position).Magnitude<best then autoCar,autoSeat,best=m,d,(d.Position-root.Position).Magnitude end end end end
             local scopes={}; if not autoSeat then for _,folder in next,workspace:GetChildren() do local owned=folder:FindFirstChild(player.Name); if owned then scopes[#scopes+1]=owned end end end; local vehicleFolder=workspace:FindFirstChild("Vehicles"); if vehicleFolder then scopes[#scopes+1]=vehicleFolder end; scopes[#scopes+1]=workspace
             for _,scope in ipairs(scopes) do if not autoSeat then for _,d in next,scope:GetDescendants() do if d:IsA("VehicleSeat") or (d:IsA("BasePart") and (d.Name=="DriveSeat" or d.Name=="DriverSeat" or d.Name=="VehicleSeat" or (d.Name=="Seat" and d:FindFirstChild("PlayerName")))) then
                 local dist=(d.Position-root.Position).Magnitude; if dist<best then local m=d.Parent; while m and m~=workspace and (not m:IsA("Model") or m.Name=="Body" or m.Name=="Misc" or m.Name=="Seats") do m=m.Parent end
                 if m and m~=workspace then local weld=d:FindFirstChild("SeatWeld"); local owner=false; local ancestor=m; while ancestor and ancestor~=workspace do if ancestor.Name==player.Name or string.sub(ancestor.Name,1,#player.Name+1)==player.Name.."_" or string.find(ancestor.Name,"_"..tostring(player.UserId).."_",1,true) then owner=true; break end; ancestor=ancestor.Parent end; local pn=d:FindFirstChild("PlayerName"); local flag=d:FindFirstChild("Player"); local custom=pn and pn.Value==player.Name and (not flag or flag.Value==true); if custom or (not pn and (owner or (hum and d.Occupant==hum) or (weld and weld.Part1 and weld.Part1.Parent==player.Character))) then autoCar,autoSeat,best=m,d,dist end end end end end end end
-            car,seat=autoCar,autoSeat; if not seat then print("Auto scan: no verified driver seat") end
-        else autoCar,autoSeat=nil,nil end
-    end
+            car,seat=autoCar,autoSeat end; end
+        if root and seat and (seat.Position-root.Position).Magnitude<5 then autoCar,autoSeat=car,seat else car,seat,autoCar,autoSeat=nil,nil,nil,nil; print("Scan: no verified driver seat") end
+    end; local marker=seat and seat:FindFirstChild("PlayerName"); local occupiedFlag=seat and seat:FindFirstChild("Player"); if not root or not car or not car.Parent or not seat or not seat.Parent or (marker and marker.Value~=player.Name) or (occupiedFlag and occupiedFlag.Value~=true) or (seat.Position-root.Position).Magnitude>=5 then car,seat,autoCar,autoSeat=nil,nil,nil,nil end
     if root and seat and (seat.Position-root.Position).Magnitude<5 then
         if car~=cachedCar then
             cachedCar,allParts,fastParts,peak=car,{},{seat},0; autoMiss,prevSpeed,autoFull=0,0,false
@@ -69,11 +68,11 @@ while running do
             print("Detected:",car.Name,"Cached fast/full:",#fastParts,#allParts)
         end
         local v=seat.AssemblyLinearVelocity; actual=math.sqrt(v.X*v.X+v.Z*v.Z); peak=math.max(peak,actual)
-        local shift=enabled and active and iskeypressed(0xA0)
+        local shift=enabled and active and not capture and not drag and not bindBlocked and iskeypressed(boostKey)
         ramp=shift and math.min(1,ramp+0.05) or 0; if not shift then autoMiss,prevSpeed,autoFull=0,0,false end
         if shift and actual>2 and actual<target then
             local dx,dz=(v.X/actual*target-v.X)*ramp,(v.Z/actual*target-v.Z)*ramp
-            if car==autoCar and seat==autoSeat and not autoFull and ramp>=0.5 and target-actual>40 then if prevSpeed>0 and actual<=prevSpeed+1 then autoMiss=autoMiss+1 else autoMiss=0 end; if autoMiss>=8 then autoFull=true; print("Auto: trying full vehicle mode") end end
+            if autoDetected and not autoFull and ramp>=0.5 and target-actual>40 then if prevSpeed>0 and actual<=prevSpeed+1 then autoMiss=autoMiss+1 else autoMiss=0 end; if autoMiss>=8 then autoFull=true; print("Auto: trying full vehicle mode") end end
             prevSpeed=actual; local snapshots={}
             for _,part in next,((fullMode or autoFull) and allParts or fastParts) do
                 local old=part.AssemblyLinearVelocity; if old then snapshots[#snapshots+1]={part,old} end
@@ -88,7 +87,7 @@ while running do
     if visible then
         local w=sw*(target-100)/(maxTarget-100)
         drawings.fill.Size=Vector2.new(math.max(1,w),7); drawings.knob.Position=Vector2.new(x+22+w-6,y+199)
-        drawings.target.Text=tostring(target); drawings.now.Text=tostring(math.floor(actual+0.5)); drawings.peak.Text=tostring(math.floor(peak+0.5))
+        drawings.scan.Color=autoCar and purple or track; drawings.bindText.Text=capture and "Press key..." or ("KEY: "..keyNames[boostKey]); drawings.target.Text=tostring(target); drawings.now.Text=tostring(math.floor(actual+0.5)); drawings.peak.Text=tostring(math.floor(peak+0.5))
         drawings.toggle.Color=enabled and purple or track; drawings.toggleKnob.Position=Vector2.new(x+(enabled and 324 or 298),y+151)
     end; wait(0.025) end
 for _,d in next,drawings do d:Remove() end
