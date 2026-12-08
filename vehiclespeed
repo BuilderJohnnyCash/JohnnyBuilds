@@ -1,3 +1,4 @@
+-- Johnny Cash Vehicle Speed | Drawing UI inspired by kmck's supplied script
 local player = game.Players.LocalPlayer; local mouse = player:GetMouse()
 local target, maxTarget, ramp = 1000, 1500, 0
 local enabled, visible, running, fullMode = true, true, true, false
@@ -45,7 +46,8 @@ while running do
         if folder and cachedCar and cachedCar.Parent==folder then local candidateSeat=cachedCar:FindFirstChild("DriveSeat"); if candidateSeat and (candidateSeat.Position-root.Position).Magnitude<5 then car=cachedCar end end
         if folder and not car then for _,candidate in next,folder:GetChildren() do if string.find(candidate.Name,tag,1,true) then local d=candidate:FindFirstChild("DriveSeat"); if d then local distance=(d.Position-root.Position).Magnitude; if distance<best then car,best=candidate,distance end end end end end
     end
-    local seat=car and car:FindFirstChild("DriveSeat"); actual=0
+    if game.PlaceId==3351674303 then local folder=workspace:FindFirstChild("Vehicles"); car=folder and folder:FindFirstChild(player.Name) end
+    local seat=car and car:FindFirstChild(game.PlaceId==3351674303 and "VehicleSeat" or "DriveSeat"); actual=0
     if root and seat and (seat.Position-root.Position).Magnitude<5 then
         if car~=cachedCar then
             cachedCar,allParts,fastParts,peak=car,{},{seat},0
